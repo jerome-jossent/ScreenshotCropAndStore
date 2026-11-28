@@ -77,8 +77,13 @@ namespace
         return buf;
     }
 
-    void ShowBalloon(const std::wstring& title, const std::wstring& text)
+    // Vrai si la notification actuellement affichée propose le menu "post-it / explorateur"
+    // quand on clique dessus (seule la notification "Capture enregistrée" a ce comportement).
+    bool g_balloonOffersCaptureMenu = false;
+
+    void ShowBalloon(const std::wstring& title, const std::wstring& text, bool offersCaptureMenu = false)
     {
+        g_balloonOffersCaptureMenu = offersCaptureMenu;
         NOTIFYICONDATA nid = g_nid;
         nid.uFlags = NIF_INFO;
         wcsncpy_s(nid.szInfoTitle, title.c_str(), _TRUNCATE);
@@ -101,13 +106,14 @@ namespace
         if (CropToBuffer(full, cropLocal, image->pixels, image->width, image->height))
         {
             image->screenOrigin = { virtualBounds.left + cropLocal.left, virtualBounds.top + cropLocal.top };
+            if (savedOk) image->filePath = path;
             g_lastImage = std::move(image);
         }
 
         if (savedOk)
         {
             g_lastSavedFilePath = path;
-            ShowBalloon(L"ScreenshotCropAndStore", L"Capture enregistrée : " + filename);
+            ShowBalloon(L"ScreenshotCropAndStore", L"Capture enregistrée : " + filename, true);
         }
         else
             ShowBalloon(L"ScreenshotCropAndStore", L"Échec de l'enregistrement du fichier PNG.");
@@ -164,6 +170,23 @@ namespace
             return;
         }
         OpenPostIt(g_hInstance, g_lastImage);
+    }
+
+    // Menu déroulant affiché au clic sur la notification "Capture enregistrée".
+    void ShowCaptureNotificationMenu(HWND hwnd)
+    {
+        HMENU menu = CreatePopupMenu();
+        AppendMenuW(menu, MF_STRING | (g_lastImage ? 0 : MF_GRAYED), ID_MENU_POSTIT, L"Ouvrir comme un post-it");
+        AppendMenuW(menu, MF_STRING, ID_MENU_OPEN_FOLDER, L"Afficher dans l'explorateur (fichier sélectionné)");
+
+        POINT pt; GetCursorPos(&pt);
+        SetForegroundWindow(hwnd); // nécessaire pour que le menu se referme correctement
+        UINT cmd = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, nullptr));
+        PostMessage(hwnd, WM_NULL, 0, 0);
+        DestroyMenu(menu);
+
+        if (cmd == ID_MENU_POSTIT) OpenLastCaptureAsPostIt();
+        else if (cmd == ID_MENU_OPEN_FOLDER) RevealLastCaptureInExplorer();
     }
 
     void ToggleClickThrough()
@@ -272,9 +295,10 @@ namespace
         case WM_TRAYICON:
             if (LOWORD(lParam) == WM_LBUTTONDBLCLK) DoInteractiveCapture();
             else if (LOWORD(lParam) == WM_RBUTTONUP) ShowTrayMenu(hwnd);
-            // Clic sur la bulle de notification elle-même (pas sur l'icône) : ouvre
-            // l'explorateur avec le fichier tout juste capturé présélectionné.
-            else if (LOWORD(lParam) == NIN_BALLOONUSERCLICK) RevealLastCaptureInExplorer();
+            // Clic sur la bulle "Capture enregistrée" (pas sur l'icône) : menu proposant le
+            // post-it ou l'explorateur. Les autres bulles (erreurs, mode traversable) ne
+            // déclenchent rien.
+            else if (LOWORD(lParam) == NIN_BALLOONUSERCLICK && g_balloonOffersCaptureMenu) ShowCaptureNotificationMenu(hwnd);
             return 0;
 
         case WM_COMMAND:

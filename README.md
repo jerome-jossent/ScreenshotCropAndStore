@@ -41,6 +41,19 @@ DirectWrite, WIC, GDI, Shell32) déjà présentes sur Windows 10/11. Pas de runt
 pas de package NuGet/vcpkg — l'exécutable est autonome et très léger (quelques centaines de
 Ko).
 
+## ⚠️ À propos de la fiabilité de ce code
+
+Ce portage a été écrit sans pouvoir être compilé ni testé dans l'environnement où il a été
+généré (pas de toolchain Windows/MSVC disponible). Le code C++/COM (Direct2D, DirectWrite,
+WIC) est plus pointu que le C#/WinForms de la première version, où j'étais plus confiant sur
+la syntaxe exacte des API. Si la compilation échoue, **envoie le message d'erreur exact du
+compilateur** (fichier, ligne, code d'erreur) — je corrigerai immédiatement. Les points les
+plus susceptibles de nécessiter un ajustement mineur :
+- Signatures exactes de certains appels Direct2D/DirectWrite selon la version du SDK Windows
+  installée.
+- `WindowsTargetPlatformVersion` dans le `.vcxproj` (`10.0`, résolu automatiquement par Visual
+  Studio vers le SDK installé le plus récent — à vérifier si erreur de SDK introuvable).
+
 ## Premier lancement
 
 - Dossier par défaut des captures : `Images\Captures` dans le profil utilisateur.
@@ -48,17 +61,36 @@ Ko).
 - Même point d'attention Windows 11 que la version C# : si *Paramètres > Accessibilité >
   Clavier > "Utiliser la touche Impr écran pour ouvrir la capture d'écran"* est activé,
   désactive-le pour éviter un déclenchement en double avec l'outil Windows.
+
+## Pistes d'amélioration possibles
+
+- Utiliser l'API de duplication de bureau (DXGI Desktop Duplication) au lieu de `BitBlt` pour
+  la capture initiale — gain surtout utile en cas de captures très fréquentes ou d'options
+  HDR/multi-GPU avancées ; `BitBlt` reste largement suffisant ici car la capture n'a lieu
+  qu'une fois par screenshot, pas à chaque frame.
+- Éditeur d'annotations post-capture (flèches, texte, floutage), en réutilisant `Overlay.cpp`
   comme base.
 
 ## Post-its (image épinglée à l'écran)
 
 Menu de l'icône de la barre des tâches → **Ouvrir l'image comme un post-it** (dernière capture).
 
-- Fenêtre sans bord, au premier plan par défaut, à la taille réelle de la capture.
+- Fenêtre sans bord, au premier plan par défaut, à l'échelle 1:1 de la capture.
 - **Glisser** : déplacer. **Bords/coins** : redimensionner (ratio conservé).
 - **Molette** : zoom autour du curseur. **Alt + molette** : opacité.
-- **Clic droit** : toujours au premier plan (bascule), afficher à 100 %, mode traversable, fermer.
+- **Clic droit** : toujours au premier plan (bascule), échelle 1:1, opacité (panneau avec slider de
+  200 px, se ferme au clic ailleurs), mode traversable, fermer, et (après une ligne de séparation) **Fermer et supprimer…**
+  (confirmation par boîte de message ; le fichier PNG de la capture part dans la corbeille).
 - **Mode traversable** (global) : les clics passent à travers tous les post-its. Pour le désactiver :
   menu de l'icône ou **Ctrl+Maj+Impr écran**.
 - Menu de l'icône : **Fermer tous les post-its**.
-- Contour fin de 1 px désactivable via `kDrawThinBorder` dans `PostIt.cpp`.
+- Le contour fin (1 px) est **ajouté autour** de l'image, il n'en masque aucun pixel. Réglages dans
+  `PostIt.cpp` : `kDrawThinBorder` (désactiver), `kBorderColor` (couleur), `kSliderWidthPx` (largeur du slider).
+
+## Notification de capture
+
+Cliquer sur la notification « Capture enregistrée » ouvre un petit menu :
+- **Ouvrir comme un post-it** ;
+- **Afficher dans l'explorateur** (le fichier est sélectionné).
+
+Les autres notifications (erreurs, mode traversable) ne déclenchent rien au clic.

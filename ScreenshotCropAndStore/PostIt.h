@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <memory>
+#include <string>
 #include <vector>
 
 // Pixels d'une capture (BGRA, top-down, sans padding), partagés entre tous les post-its
@@ -11,6 +12,7 @@ struct PostItImage
     int height = 0;
     std::vector<BYTE> pixels;
     POINT screenOrigin{};   // position écran (pixels physiques) où la capture a été prise
+    std::wstring filePath;  // fichier PNG enregistré pour cette capture (vide si l'enregistrement a échoué)
 };
 
 // Ouvre l'image dans une fenêtre sans bord, au premier plan, à sa taille réelle (réduite si
