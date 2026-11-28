@@ -1,5 +1,7 @@
 # ScreenshotCropAndStore (C++ / Win32 / Direct2D)
 
+![demo](./ScreenshotCropAndStore.gif)
+
 Portage natif du prototype C#/WinForms, pensé pour une fluidité maximale de l'overlay de
 sélection : le rendu passe de logiciel (GDI+, CPU) à **accéléré GPU (Direct2D)**, synchronisé
 au rafraîchissement de l'écran (vsync) via `EndDraw()`. Résultat : on peut redessiner l'écran
