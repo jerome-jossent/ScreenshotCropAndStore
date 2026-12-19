@@ -43,7 +43,6 @@ namespace
     AppSettings g_settings;
     std::optional<RECT> g_lastRegion;
     std::wstring g_lastSavedFilePath;
-    std::shared_ptr<const PostItImage> g_lastImage; // pixels de la dernière capture (post-it)
 
     bool FileExists(const std::wstring& path)
     {
@@ -92,7 +91,7 @@ namespace
         Shell_NotifyIcon(NIM_MODIFY, &nid);
     }
 
-    void SaveAndCopy(const CapturedImage& full, RECT cropLocal, const RECT& virtualBounds)
+    void SaveAndCopy(const CapturedImage& full, RECT cropLocal)
     {
         CreateDirectoryW(g_settings.saveFolder.c_str(), nullptr);
         std::wstring filename = MakeTimestampedFilename();
@@ -100,15 +99,6 @@ namespace
 
         bool savedOk = SaveCroppedPng(full, cropLocal, path);
         CopyCroppedToClipboard(g_hwnd, full, cropLocal);
-
-        // Garde les pixels de la dernière capture en mémoire pour "Ouvrir comme un post-it".
-        auto image = std::make_shared<PostItImage>();
-        if (CropToBuffer(full, cropLocal, image->pixels, image->width, image->height))
-        {
-            image->screenOrigin = { virtualBounds.left + cropLocal.left, virtualBounds.top + cropLocal.top };
-            if (savedOk) image->filePath = path;
-            g_lastImage = std::move(image);
-        }
 
         if (savedOk)
         {
@@ -130,7 +120,7 @@ namespace
         if (!accepted) return;
 
         g_lastRegion = selection;
-        SaveAndCopy(capture, selection, bounds);
+        SaveAndCopy(capture, selection);
     }
 
     void DoRepeatCapture()
@@ -159,24 +149,91 @@ namespace
             return;
         }
 
-        SaveAndCopy(capture, safeRegion, bounds);
+        SaveAndCopy(capture, safeRegion);
     }
 
-    void OpenLastCaptureAsPostIt()
+    void OpenImageAsPostIt()
     {
-        if (!g_lastImage)
+        IFileOpenDialog* dialog = nullptr;
+        HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(&dialog));
+        if (FAILED(hr))
         {
-            ShowBalloon(L"ScreenshotCropAndStore", L"Aucune capture en mémoire : fais d'abord une capture.");
+            ShowBalloon(L"ScreenshotCropAndStore", L"Impossible d'ouvrir le sélecteur d'image.");
             return;
         }
-        OpenPostIt(g_hInstance, g_lastImage);
+
+        const COMDLG_FILTERSPEC filters[] =
+        {
+            { L"Images", L"*.bmp;*.dib;*.gif;*.jpg;*.jpeg;*.jpe;*.png;*.tif;*.tiff;*.ico;*.wdp" },
+            { L"Tous les fichiers", L"*.*" }
+        };
+        dialog->SetFileTypes(static_cast<UINT>(std::size(filters)), filters);
+
+        DWORD options = 0;
+        if (SUCCEEDED(dialog->GetOptions(&options)))
+            dialog->SetOptions(options | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
+        dialog->SetTitle(L"Ouvrir une image comme un post-it");
+
+        std::wstring initialPath = FileExists(g_lastSavedFilePath) ? g_lastSavedFilePath : L"";
+
+        std::wstring initialFolder = g_settings.saveFolder;
+        std::wstring initialFilename;
+        if (!initialPath.empty())
+        {
+            size_t separator = initialPath.find_last_of(L"\\/");
+            if (separator != std::wstring::npos)
+            {
+                initialFolder = initialPath.substr(0, separator);
+                initialFilename = initialPath.substr(separator + 1);
+            }
+        }
+
+        IShellItem* folder = nullptr;
+        if (SUCCEEDED(SHCreateItemFromParsingName(initialFolder.c_str(), nullptr,
+            IID_PPV_ARGS(&folder))))
+        {
+            dialog->SetFolder(folder);
+            folder->Release();
+        }
+        if (!initialFilename.empty())
+            dialog->SetFileName(initialFilename.c_str());
+
+        hr = dialog->Show(g_hwnd);
+        if (SUCCEEDED(hr))
+        {
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(dialog->GetResult(&item)))
+            {
+                PWSTR path = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+                {
+                    auto image = std::make_shared<PostItImage>();
+                    if (LoadImageAsPostIt(path, *image))
+                    {
+                        GetCursorPos(&image->screenOrigin);
+                        OpenPostIt(g_hInstance, std::move(image));
+                    }
+                    else
+                        ShowBalloon(L"ScreenshotCropAndStore", L"Impossible de lire cette image (format non pris en charge ou fichier invalide).");
+                    CoTaskMemFree(path);
+                }
+                else
+                    ShowBalloon(L"ScreenshotCropAndStore", L"Impossible d'accéder au fichier sélectionné.");
+                item->Release();
+            }
+            else
+                ShowBalloon(L"ScreenshotCropAndStore", L"Impossible d'accéder au fichier sélectionné.");
+        }
+
+        dialog->Release();
     }
 
     // Menu déroulant affiché au clic sur la notification "Capture enregistrée".
     void ShowCaptureNotificationMenu(HWND hwnd)
     {
         HMENU menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING | (g_lastImage ? 0 : MF_GRAYED), ID_MENU_POSTIT, L"Ouvrir comme un post-it");
+        AppendMenuW(menu, MF_STRING, ID_MENU_POSTIT, L"Ouvrir une image comme un post-it");
         AppendMenuW(menu, MF_STRING, ID_MENU_OPEN_FOLDER, L"Afficher dans l'explorateur (fichier sélectionné)");
 
         POINT pt; GetCursorPos(&pt);
@@ -185,7 +242,7 @@ namespace
         PostMessage(hwnd, WM_NULL, 0, 0);
         DestroyMenu(menu);
 
-        if (cmd == ID_MENU_POSTIT) OpenLastCaptureAsPostIt();
+        if (cmd == ID_MENU_POSTIT) OpenImageAsPostIt();
         else if (cmd == ID_MENU_OPEN_FOLDER) RevealLastCaptureInExplorer();
     }
 
@@ -262,7 +319,7 @@ namespace
         AppendMenuW(menu, MF_STRING, ID_MENU_CAPTURE, L"Nouvelle capture");
         AppendMenuW(menu, MF_STRING, ID_MENU_REPEAT, L"Répéter la dernière zone (Ctrl+Impr écran)");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING | (g_lastImage ? 0 : MF_GRAYED), ID_MENU_POSTIT, L"Ouvrir l'image comme un post-it");
+        AppendMenuW(menu, MF_STRING, ID_MENU_POSTIT, L"Ouvrir une image comme un post-it");
         AppendMenuW(menu, MF_STRING | (PostItCount() > 0 ? 0 : MF_GRAYED), ID_MENU_CLOSE_POSTITS, L"Fermer tous les post-its");
         AppendMenuW(menu, MF_STRING | (PostItsClickThrough() ? MF_CHECKED : 0), ID_MENU_CLICKTHROUGH,
             L"Post-its traversables (Ctrl+Maj+Impr écran)");
@@ -306,7 +363,7 @@ namespace
             {
             case ID_MENU_CAPTURE: DoInteractiveCapture(); break;
             case ID_MENU_REPEAT: DoRepeatCapture(); break;
-            case ID_MENU_POSTIT: OpenLastCaptureAsPostIt(); break;
+            case ID_MENU_POSTIT: OpenImageAsPostIt(); break;
             case ID_MENU_CLOSE_POSTITS: CloseAllPostIts(); break;
             case ID_MENU_CLICKTHROUGH: ToggleClickThrough(); break;
             case ID_MENU_OPEN_FOLDER:

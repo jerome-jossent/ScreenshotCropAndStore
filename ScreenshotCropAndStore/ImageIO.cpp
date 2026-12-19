@@ -3,11 +3,62 @@
 #include <wrl/client.h>
 #include <vector>
 #include <cstring>
+#include <cstdint>
+#include <limits>
 
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
 
 using Microsoft::WRL::ComPtr;
+
+bool LoadImageAsPostIt(const std::wstring& path, PostItImage& outImage)
+{
+    ComPtr<IWICImagingFactory> wicFactory;
+    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(&wicFactory));
+    if (FAILED(hr)) return false;
+
+    ComPtr<IWICBitmapDecoder> decoder;
+    hr = wicFactory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
+        WICDecodeMetadataCacheOnDemand, &decoder);
+    if (FAILED(hr)) return false;
+
+    ComPtr<IWICBitmapFrameDecode> frame;
+    hr = decoder->GetFrame(0, &frame);
+    if (FAILED(hr)) return false;
+
+    UINT width = 0;
+    UINT height = 0;
+    hr = frame->GetSize(&width, &height);
+    if (FAILED(hr) || width == 0 || height == 0
+        || width > static_cast<UINT>((std::numeric_limits<int>::max)())
+        || height > static_cast<UINT>((std::numeric_limits<int>::max)())
+        || width > (std::numeric_limits<UINT>::max)() / 4)
+        return false;
+
+    UINT stride = width * 4;
+    uint64_t bufferSize = static_cast<uint64_t>(stride) * height;
+    if (bufferSize > (std::numeric_limits<UINT>::max)()) return false;
+
+    ComPtr<IWICFormatConverter> converter;
+    hr = wicFactory->CreateFormatConverter(&converter);
+    if (FAILED(hr)) return false;
+
+    hr = converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA,
+        WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+    if (FAILED(hr)) return false;
+
+    PostItImage image;
+    image.width = static_cast<int>(width);
+    image.height = static_cast<int>(height);
+    image.filePath = path;
+    image.pixels.resize(static_cast<size_t>(bufferSize));
+    hr = converter->CopyPixels(nullptr, stride, static_cast<UINT>(bufferSize), image.pixels.data());
+    if (FAILED(hr)) return false;
+
+    outImage = std::move(image);
+    return true;
+}
 
 // Copie la sous-région 'crop' de l'image source dans un buffer BGRA top-down compact.
 bool CropToBuffer(const CapturedImage& full, RECT crop, std::vector<BYTE>& outBuffer, int& outW, int& outH)

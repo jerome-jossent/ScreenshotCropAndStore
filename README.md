@@ -73,9 +73,9 @@ plus susceptibles de nécessiter un ajustement mineur :
 
 ## Post-its (image épinglée à l'écran)
 
-Menu de l'icône de la barre des tâches → **Ouvrir l'image comme un post-it** (dernière capture).
+Menu de l'icône de la barre des tâches → **Ouvrir une image comme un post-it**. Le sélecteur s'ouvre sur la dernière capture enregistrée, présélectionnée, et permet aussi de choisir une autre image prise en charge par Windows.
 
-- Fenêtre sans bord, au premier plan par défaut, à l'échelle 1:1 de la capture.
+- Fenêtre sans bord, au premier plan par défaut, à l'échelle 1:1 de l'image.
 - **Glisser** : déplacer. **Bords/coins** : redimensionner (ratio conservé).
 - **Molette** : zoom autour du curseur. **Alt + molette** : opacité.
 - **Clic droit** : toujours au premier plan (bascule), échelle 1:1, opacité (panneau avec slider de
@@ -90,7 +90,7 @@ Menu de l'icône de la barre des tâches → **Ouvrir l'image comme un post-it**
 ## Notification de capture
 
 Cliquer sur la notification « Capture enregistrée » ouvre un petit menu :
-- **Ouvrir comme un post-it** ;
+- **Ouvrir une image comme un post-it** ;
 - **Afficher dans l'explorateur** (le fichier est sélectionné).
 
 Les autres notifications (erreurs, mode traversable) ne déclenchent rien au clic.
